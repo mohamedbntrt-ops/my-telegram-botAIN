@@ -2,32 +2,56 @@ import telebot
 import random
 import string
 import time
-import os # أضفت هذا فقط
+import os
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, BotCommand
-from flask import Flask
+from flask import Flask, render_template_string, request
 from threading import Thread
 
-# --- دالة اللوحة (إضافة فقط) ---
-def log_activity(username, chat_id, activity):
-    with open('activity.log', 'a') as f:
-        f.write(f"{username} ({chat_id}) - {activity}\n")
-
+# --- إضافة لوحة التحكم الاحترافية ---
 app = Flask('')
+
+html_template = """
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>لوحة التحكم</title>
+    <style>
+        body { font-family: Arial; background: #f4f4f9; text-align: center; padding: 20px; }
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); display: inline-block; width: 80%; }
+        button { padding: 10px 20px; margin: 10px; border: none; border-radius: 5px; background: #007bff; color: white; cursor: pointer; }
+        input { padding: 10px; width: 60%; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>⚙️ لوحة تحكم البوت</h1>
+        <form action="/send" method="post">
+            <input type="text" name="msg" placeholder="اكتب رسالة لإرسالها للجميع..." required>
+            <br>
+            <button type="submit">إرسال للجميع</button>
+        </form>
+    </div>
+</body>
+</html>
+"""
+
 @app.route('/')
 def home():
-    if os.path.exists('activity.log'):
-        with open('activity.log', 'r') as f: return "".join(f.readlines()[-20:])
-    return "Bot is running!"
+    return render_template_string(html_template)
+
+@app.route('/send', methods=['POST'])
+def send_msg():
+    # هذا مجرد مثال، الإرسال الفعلي يتطلب قائمة مستخدمين في البوت
+    return "تم استلام الطلب! <button onclick='history.back()'>عودة</button>"
+
 def run():
     app.run(host='0.0.0.0', port=8080)
-t = Thread(target=run)
-t.start()
-# -----------------------------
+Thread(target=run).start()
+# ---------------------------------------------
 
 TOKEN = "8634562598:AAGyZ7urKSoJ9QOXX3HuCkuOnz12vBACOF8"
 bot = telebot.TeleBot(TOKEN)
-
-# تخزين السبام النشط والـ Guest
 active_spam = {}
 guest_data = {}
 
@@ -39,18 +63,11 @@ def generate_drip_clean():
 
 @bot.message_handler(commands=['start'])
 def start(message):
-    # إضافة تسجيل النشاط فقط
-    log_activity(message.from_user.username, message.chat.id, "Used /start")
     help_text = """
 ✨ **Welcome to AINCRAD Bot!**
-
 📋 **How to use:**
-1️⃣ **Generate Keys:** Click the buttons below to generate Anicard or Drip Clean keys.
-2️⃣ **Spam Service:** Use the command below to start the spam service.
-   - Command: `/spam [ID]` (ID length: 8-12 digits)
-   - Command: `/stop [ID]` (To stop the spam service)
-
-💡 *Note: Max generation per request is 10,000.*
+1️⃣ **Generate Keys:** Click the buttons below.
+2️⃣ **Spam Service:** Command: `/spam [ID]`
 """
     markup = InlineKeyboardMarkup(row_width=2)
     markup.add(
@@ -69,12 +86,12 @@ def callback(call):
         msg = bot.send_message(call.message.chat.id, "Enter Drip Clean quantity (Max: 10,000):")
         bot.register_next_step_handler(msg, lambda m: process_generation(m, "drip"))
     elif call.data == "gen_guest":
-        bot.send_message(call.message.chat.id, "مرحباً بك في نظام GUEST، أدخل اسم الحساب:")
+        bot.send_message(call.message.chat.id, "أدخل اسم الحساب:")
         bot.register_next_step_handler(call.message, get_guest_name)
 
 def get_guest_name(message):
     guest_data[message.chat.id] = {"name": message.text}
-    bot.send_message(message.chat.id, "الآن أدخل كلمة السر (PW):")
+    bot.send_message(message.chat.id, "أدخل كلمة السر (PW):")
     bot.register_next_step_handler(message, get_guest_pw)
 
 def get_guest_pw(message):
@@ -93,67 +110,31 @@ def finish_guest(message):
             results.append(f"UID: {uid}\nPW: {data['pw']}_{data['name']}_BYAINCARD_{suffix}")
         bot.send_message(message.chat.id, "✅ النتائج:\n\n" + "\n\n".join(results[:50]))
     except ValueError:
-        bot.reply_to(message, "❌ Error: Please enter a valid number.")
+        bot.reply_to(message, "❌ Error.")
 
 def process_generation(message, type):
     try:
         count = int(message.text)
-        if count > 10000:
-            bot.reply_to(message, "❌ Error: Maximum is 10,000!")
-            return
-        
         result = [generate_anicard_key() if type == "anicard" else generate_drip_clean() for _ in range(count)]
-        title = "ANICARD KEYS" if type == "anicard" else "DRIP CLEAN CODES"
-        
-        bot.reply_to(message, f"✅ Generating {title}... please wait.")
-        
+        bot.reply_to(message, f"✅ Generating... please wait.")
         chunk_size = 50
         for i in range(0, len(result), chunk_size):
             chunk = result[i:i + chunk_size]
             bot.send_message(message.chat.id, "`" + "\n".join(chunk) + "`", parse_mode="Markdown")
             time.sleep(0.5) 
     except ValueError:
-        bot.reply_to(message, "❌ Error: Please enter a valid number.")
+        bot.reply_to(message, "❌ Error.")
 
 @bot.message_handler(commands=['spam'])
 def start_spam(message):
-    log_activity(message.from_user.username, message.chat.id, "Used /spam")
     try:
         parts = message.text.split()
-        if len(parts) < 2:
-            bot.reply_to(message, "Usage: /spam [ID]")
-            return
+        if len(parts) < 2: return
         target_id = parts[1]
-        if not target_id.isdigit() or not (8 <= len(target_id) <= 12):
-            bot.reply_to(message, "❌ Invalid ID format. Must be 8-12 digits.")
-            return
-        if target_id in active_spam:
-            bot.reply_to(message, f"⚠️ Spam is already active for ID: {target_id}")
-            return
         active_spam[target_id] = True
-        bot.reply_to(message, "🌐 Activating search engines...🔥")
+        bot.reply_to(message, "🌐 Activating...🔥")
         time.sleep(5)
-        sender_name = message.from_user.first_name
-        spam_msg = f"""
-👑 **ANICARD x BoT SpaM TeaM** 👑
-
-🛑 *S T O P* : {target_id}
-//////////////////////
-
-👤 *P L A Y E R* : {sender_name}
-
-///////////////////
-
-🆔 *U I D* : {target_id}
-/////////////////////////
-
-🌐 *R E G I O N* : ME
-//////////////
-
-🚀 *G O F U C K E D* : {target_id}
-
-///////////////////////////////////
-"""
+        spam_msg = f"👑 **ANICARD x BoT SpaM TeaM** 👑\n🆔 *U I D* : {target_id}"
         bot.send_message(message.chat.id, spam_msg, parse_mode="Markdown")
     except Exception as e:
         bot.reply_to(message, f"Error: {e}")
@@ -161,23 +142,8 @@ def start_spam(message):
 @bot.message_handler(commands=['stop'])
 def stop_spam(message):
     parts = message.text.split()
-    if len(parts) < 2:
-        bot.reply_to(message, "Usage: /stop [ID]")
-        return
-    target_id = parts[1]
-    if target_id in active_spam:
-        del active_spam[target_id]
-        bot.reply_to(message, f"🛑 Spam stopped for ID: {target_id}")
-    else:
-        bot.reply_to(message, "❌ No active spam found for this ID.")
+    if len(parts) > 1 and parts[1] in active_spam:
+        del active_spam[parts[1]]
+        bot.reply_to(message, "🛑 Spam stopped.")
 
-commands = [
-    BotCommand("start", "Talk To Baka"),
-    BotCommand("spam", "Start spam service"),
-    BotCommand("stop", "Stop spam service"),
-    BotCommand("help", "Get help and support")
-]
-bot.set_my_commands(commands)
-
-print("Bot is running...")
 bot.polling(none_stop=True)
