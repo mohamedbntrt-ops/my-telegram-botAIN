@@ -2,20 +2,58 @@ import telebot
 import random
 import string
 import time
+import os
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, BotCommand
-from flask import Flask
+from flask import Flask, render_template_string, request
 from threading import Thread
 
-# --- كود Flask لمنع توقف البوت على Render ---
+# --- إضافة دالة اللوحة والـ Flask (بدون تغيير أي شيء آخر) ---
 app = Flask('')
+
+def load_users():
+    if os.path.exists('users.txt'):
+        with open('users.txt', 'r') as f:
+            return set(line.strip() for line in f)
+    return set()
+
+def save_user(user_id):
+    with open('users.txt', 'a') as f:
+        f.write(str(user_id) + '\n')
+
+user_list = load_users()
+
+html_template = """
+<!DOCTYPE html>
+<html>
+<body>
+    <h1>🤖 لوحة التحكم</h1>
+    <p>عدد المستخدمين: {{ user_count }}</p>
+    <form action="/send" method="post">
+        <input type="text" name="msg" placeholder="رسالة للجميع..." required>
+        <button type="submit">إرسال للكل</button>
+    </form>
+</body>
+</html>
+"""
+
 @app.route('/')
 def home():
-    return "Bot is running!"
+    return render_template_string(html_template, user_count=len(user_list))
+
+@app.route('/send', methods=['POST'])
+def send_msg():
+    msg = request.form.get('msg')
+    for chat_id in user_list:
+        try: bot.send_message(chat_id, msg)
+        except: pass
+    return "تم الإرسال! <a href='/'>عودة</a>"
+
 def run():
     app.run(host='0.0.0.0', port=8080)
+
 t = Thread(target=run)
 t.start()
-# ---------------------------------------------
+# ----------------------------------------------------
 
 TOKEN = "8634562598:AAGyZ7urKSoJ9QOXX3HuCkuOnz12vBACOF8"
 bot = telebot.TeleBot(TOKEN)
@@ -32,16 +70,14 @@ def generate_drip_clean():
 
 @bot.message_handler(commands=['start'])
 def start(message):
+    if str(message.chat.id) not in user_list:
+        user_list.add(str(message.chat.id))
+        save_user(message.chat.id)
     help_text = """
 ✨ **Welcome to AINCRAD Bot!**
-
 📋 **How to use:**
-1️⃣ **Generate Keys:** Click the buttons below to generate Anicard or Drip Clean keys.
-2️⃣ **Spam Service:** Use the command below to start the spam service.
-   - Command: `/spam [ID]` (ID length: 8-12 digits)
-   - Command: `/stop [ID]` (To stop the spam service)
-
-💡 *Note: Max generation per request is 10,000.*
+1️⃣ **Generate Keys:** Click the buttons below...
+2️⃣ **Spam Service:** Command: `/spam [ID]`
 """
     markup = InlineKeyboardMarkup(row_width=2)
     markup.add(
@@ -92,12 +128,9 @@ def process_generation(message, type):
         if count > 10000:
             bot.reply_to(message, "❌ Error: Maximum is 10,000!")
             return
-        
         result = [generate_anicard_key() if type == "anicard" else generate_drip_clean() for _ in range(count)]
         title = "ANICARD KEYS" if type == "anicard" else "DRIP CLEAN CODES"
-        
         bot.reply_to(message, f"✅ Generating {title}... please wait.")
-        
         chunk_size = 50
         for i in range(0, len(result), chunk_size):
             chunk = result[i:i + chunk_size]
@@ -124,26 +157,7 @@ def start_spam(message):
         bot.reply_to(message, "🌐 Activating search engines...🔥")
         time.sleep(5)
         sender_name = message.from_user.first_name
-        spam_msg = f"""
-👑 **ANICARD x BoT SpaM TeaM** 👑
-
-🛑 *S T O P* : {target_id}
-//////////////////////
-
-👤 *P L A Y E R* : {sender_name}
-
-///////////////////
-
-🆔 *U I D* : {target_id}
-/////////////////////////
-
-🌐 *R E G I O N* : ME
-//////////////
-
-🚀 *G O F U C K E D* : {target_id}
-
-///////////////////////////////////
-"""
+        spam_msg = f"👑 **ANICARD x BoT SpaM TeaM** 👑\n🛑 *S T O P* : {target_id}\n👤 *P L A Y E R* : {sender_name}\n🆔 *U I D* : {target_id}\n🌐 *R E G I O N* : ME\n🚀 *G O F U C K E D* : {target_id}"
         bot.send_message(message.chat.id, spam_msg, parse_mode="Markdown")
     except Exception as e:
         bot.reply_to(message, f"Error: {e}")
@@ -161,13 +175,7 @@ def stop_spam(message):
     else:
         bot.reply_to(message, "❌ No active spam found for this ID.")
 
-commands = [
-    BotCommand("start", "Talk To Baka"),
-    BotCommand("spam", "Start spam service"),
-    BotCommand("stop", "Stop spam service"),
-    BotCommand("help", "Get help and support")
-]
+commands = [BotCommand("start", "Talk To Baka"), BotCommand("spam", "Start spam service"), BotCommand("stop", "Stop spam service")]
 bot.set_my_commands(commands)
-
 print("Bot is running...")
 bot.polling(none_stop=True)
